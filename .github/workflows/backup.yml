@@ -1,0 +1,20 @@
+name: Backup DB
+on:
+  schedule:
+    - cron: '0 17 * * *'   # tiap hari jam 00:00 WIB
+  workflow_dispatch:        # bisa dijalankan manual juga
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Install pg_dump terbaru
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql-client
+      - name: Dump
+        run: pg_dump "${{ secrets.DB_URL }}" --no-owner --no-privileges -f backup.sql
+      - uses: actions/upload-artifact@v4
+        with:
+          name: backup-${{ github.run_id }}
+          path: backup.sql
+          retention-days: 30
