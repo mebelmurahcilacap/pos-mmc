@@ -1,13 +1,13 @@
 /* sj-patch.js (11 Des 2026) untuk POS Meuble Murah Cilacap
-   Dipasang SETELAH script utama di index.html (satu baris sebelum </body>):
-     <script src="sj-patch.js"></script>
+   Dipasang SETELAH script utama di index.html, satu baris sebelum penutup body.
 
    Isi:
    1) Surat jalan baru: watermark logo + nama toko + nomor nota (beda tiap nota), barcode SJ-<nota>,
       tanda ASLI / CETAK ULANG, dicetak oleh siapa dan kapan.
    2) Cetak surat jalan = status otomatis "Dalam perjalanan" (nama driver wajib terisi), masuk log aktivitas.
    3) Tanda terima (foto + nama penerima) = status otomatis "Terkirim".
-   4) Cek surat jalan (scan kamera atau ketik nomor): SAH / belum dikirim / sudah diterima / tidak terdaftar.
+   4) Cek surat jalan (scan kamera atau ketik nomor): scan barcode SJ langsung membuka nota.
+      Nomor tidak terdaftar / nota dibatalkan tetap menampilkan peringatan.
    5) Tombol "+ Varian" di kartu barang dan peringatan kalau nama + varian sudah ada.
    6) Jadwal kirim tidak boleh sebelum hari ini.
 */
@@ -16,7 +16,8 @@
 
   var need = ['suratJalan', 'renderShip', 'openBukti', 'openShip', 'shipNota', 'doScan', 'card', 'openAdd',
     'nextCode', 'saleById', 'api', 'done', 'esc', 'toast', 'ev', 'fd', 'fw', 'nowStr', 'td0', 'loadLib',
-    'shrink', 'setD', 'applyLocal', 'save', 'find', 'gkey', 'satuanOf', 'notaFind', 'can', 'openScan'];
+    'shrink', 'setD', 'applyLocal', 'save', 'find', 'gkey', 'satuanOf', 'notaFind', 'can', 'openScan',
+    'showNota', 'stopScan'];
   for (var n = 0; n < need.length; n++) {
     if (typeof window[need[n]] !== 'function') {
       console.warn('sj-patch: fungsi "' + need[n] + '" tidak ditemukan, patch tidak dipasang');
@@ -160,124 +161,3 @@
     }).then(function (r) {
       if (r.net) { fin(); $('dbkm').textContent = 'Butuh internet untuk mengunggah tanda terima'; return; }
       if (!r.ok) { fin(); $('dbkm').textContent = r.error || 'Gagal menyimpan'; return; }
-      setD(r); Q.forEach(applyLocal); save();
-      var s = saleById(id);
-      if (s && s.sk !== 'Terkirim') {
-        return api('ship', { id: id, status: 'Terkirim' }).then(function (r2) {
-          fin(); $('dbk').close();
-          done(r2, r2 && r2.ok ? 'Tanda terima tersimpan. Status: Terkirim' : 'Foto tersimpan');
-        });
-      }
-      fin(); $('dbk').close(); done(r, 'Tanda terima tersimpan');
-    }).catch(function () { fin(); $('dbkm').textContent = 'Foto gagal dibaca, coba lagi'; });
-  };
-
-  /* ---------- 4) Cek surat jalan ---------- */
-  function dlg() {
-    var d = $('dsjv');
-    if (d) return d;
-    d = document.createElement('dialog');
-    d.id = 'dsjv';
-    d.style.width = 'min(480px,94vw)';
-    document.body.appendChild(d);
-    d.addEventListener('click', function (e) { if (e.target.closest('[data-x]')) d.close(); });
-    return d;
-  }
-  function row(a, b) {
-    return '<div style="display:flex;justify-content:space-between;gap:10px;padding:4px 0"><span class="mu">' + a + '</span><b style="text-align:right">' + b + '</b></div>';
-  }
-  function verifySJ(code) {
-    var no = String(code || '').trim().replace(/^SJ[-\s]*/i, ''), s = no ? notaFind(no, 2) : null, d = dlg(), cls, head, msg;
-    if (!s) { cls = 'er'; head = 'TIDAK TERDAFTAR'; msg = 'Nomor ini tidak ada di sistem. Anggap surat jalan ini tidak sah dan jangan muat barang.'; }
-    else if (s.batal) { cls = 'er'; head = 'NOTA DIBATALKAN'; msg = 'Nota ini sudah dibatalkan, surat jalannya tidak berlaku.'; }
-    else if (s.kirim !== 'Antar') { cls = 'wa'; head = 'BUKAN PENGIRIMAN'; msg = 'Nota ini diambil sendiri oleh pelanggan, seharusnya tidak ada surat jalan.'; }
-    else if (s.sk === 'Terkirim') { cls = 'wa'; head = 'SUDAH DITERIMA'; msg = 'Pengiriman ini sudah selesai' + (s.bukti ? ' dan ada tanda terima foto' : '') + '. Surat jalan yang sama tidak boleh dipakai mengirim barang lagi.'; }
-    else if (s.sk === 'Dalam perjalanan') { cls = 'ok'; head = 'SAH \u00b7 DALAM PERJALANAN'; msg = 'Terdaftar dan sedang dalam pengiriman. Cocokkan barang dan driver di bawah dengan yang ada di surat jalan.'; }
-    else { cls = 'wa'; head = 'TERDAFTAR, BELUM DICETAK'; msg = 'Di sistem pesanan ini belum berstatus berangkat. Kalau surat jalan fisiknya sudah ada, tanyakan ke admin.'; }
-    var h = '<b>Cek surat jalan</b><div class="c" style="padding:12px;margin:10px 0"><div class="' + cls + '" style="font-size:20px;font-weight:800">' + head + '</div><div class="mu" style="margin-top:4px">' + msg + '</div></div>';
-    if (s) {
-      h += row('Nota', esc(s.nota)) + row('Pelanggan', esc(s.pelanggan || '-')) + row('Alamat', esc(s.alamat || '-'))
-        + row('Jadwal kirim', esc(s.jadwal ? fd(s.jadwal) : '-')) + row('Driver', esc(s.driver || '-')) + row('Status', esc(s.sk || '-'))
-        + '<div class="mu" style="margin-top:8px">Barang:</div>'
-        + (s.items || []).map(function (i) { return '<div>' + esc(i.nama) + ' <b>x' + esc(i.qty) + '</b></div>'; }).join('');
-    }
-    d.innerHTML = h + '<div class="r"><button type="button" class="p" data-x="1">Tutup</button></div>';
-    if (!d.open) d.showModal();
-    ev('Cek surat jalan', String(code) + ' \u2192 ' + head);
-  }
-  var _ds = window.doScan;
-  window.doScan = function (v) {
-    var c = String(v == null ? '' : v).trim();
-    if (/^SJ-/i.test(c)) { try { stopScan(); } catch (e) { } verifySJ(c); return; }
-    return _ds.apply(this, arguments);
-  };
-
-  var tv = $('tv'), vs = $('v_sub');
-  if (tv && vs && !$('sjcek')) {
-    var bx = document.createElement('div');
-    bx.className = 'c';
-    bx.style.cssText = 'padding:12px;margin-bottom:10px';
-    bx.innerHTML = '<b>Cek surat jalan</b><div class="mu" style="margin:2px 0 8px">Scan barcode di surat jalan atau ketik nomornya, untuk memastikan suratnya asli, barangnya cocok, dan belum pernah dipakai.</div>'
-      + '<div class="bar" style="margin-bottom:0"><input id="sjman" placeholder="Nomor surat jalan, mis. SJ-0020" autocomplete="off"><button class="p" id="sjcek" type="button">Cek</button><button id="sjscan" type="button">Scan kamera</button></div>';
-    tv.insertBefore(bx, vs);
-    $('sjcek').onclick = function () {
-      var v = $('sjman').value.trim();
-      if (!v) { toast('Ketik nomor surat jalan dulu'); return; }
-      verifySJ(v);
-    };
-    $('sjman').onkeydown = function (e) { if (e.key === 'Enter') { e.preventDefault(); $('sjcek').click(); } };
-    $('sjscan').onclick = function () { openScan(); };
-  }
-
-  /* ---------- 5) + Varian ---------- */
-  var _card = window.card;
-  window.card = function () {
-    var h = _card.apply(this, arguments), i = arguments[0], k = esc(i.sku);
-    return h.replace('<button data-a="ft" data-s="' + k + '">Foto</button>',
-      '<button data-a="vr" data-s="' + k + '">+ Varian</button><button data-a="ft" data-s="' + k + '">Foto</button>');
-  };
-  function openVar(sku) {
-    var i = find(sku);
-    if (!i) return;
-    openAdd('');
-    $('dit').textContent = 'Tambah varian: ' + i.nama;
-    $('i1').value = nextCode();
-    $('i2').value = i.nama;
-    $('i3').value = i.kategori || '';
-    $('i8').value = i.lokasi || '';
-    $('i6').value = i.harga || '';
-    $('i9').value = i.modal || '';
-    $('i5').value = i.min;
-    $('i4').value = 0;
-    $('i7').value = '';
-    $('m2').style.color = 'var(--mu)';
-    $('m2').textContent = 'Isi varian baru (warna / ukuran / bahan), cek harga, lalu simpan. Nama dan kategori disalin supaya otomatis terkelompok dengan barang ini.';
-    $('i7').focus();
-  }
-  $('g').addEventListener('click', function (e) {
-    var b = e.target.closest('button[data-a="vr"]');
-    if (b) openVar(b.getAttribute('data-s'));
-  });
-  $('sv').addEventListener('click', function (e) {
-    if (edit) return;
-    var nm = String($('i2').value).trim().toLowerCase(), vr = String($('i7').value).trim().toLowerCase();
-    if (!nm) return;
-    var dup = (D.items || []).some(function (x) { return gkey(x) === nm && String(x.varian || '').trim().toLowerCase() === vr; });
-    if (dup && !confirm('Barang dengan nama dan varian yang sama sudah ada. Tetap simpan sebagai barang baru?')) {
-      e.stopImmediatePropagation(); e.preventDefault();
-    }
-  }, true);
-
-  /* ---------- 6) Jadwal kirim ---------- */
-  function setMin() { var e = $('kj'); if (e) e.min = td0(); }
-  setMin();
-  $('kk').addEventListener('change', setMin);
-  $('ks2').addEventListener('click', function (e) {
-    if ($('kk').value === 'Antar' && $('kj').value && $('kj').value < td0()) {
-      e.stopImmediatePropagation(); e.preventDefault();
-      toast('Jadwal kirim tidak boleh sebelum hari ini');
-    }
-  }, true);
-
-  window.sjPatchLoaded = 1;
-})();
